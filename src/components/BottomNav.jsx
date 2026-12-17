@@ -18,14 +18,14 @@ export default function BottomNav() {
     { id: '/saved', label: 'Saved', Icon: Bookmark },
   ];
 
-  if (user.role === 'superadmin') {
+  if (user.role === 'superadmin' || user.role === 'hospital_admin') {
     navItems.push({ id: '/admin', label: 'Admin', Icon: ShieldAlert });
   }
 
   return (
     <nav className="flex md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-l3 z-30 pb-safe">
       <div className="flex w-full px-1 relative">
-        {navItems.map(({ id, label, Icon }) => {
+        {navItems.map(({ id, label, Icon: icon }) => {
           const isActive = active === id || active.startsWith(id + '/');
           return (
             <button
@@ -37,7 +37,7 @@ export default function BottomNav() {
               {isActive && (
                 <span className="absolute top-0 w-[24px] h-[3px] rounded-b-full bg-teal shadow-[0_2px_4px_rgba(31,178,156,0.3)]" />
               )}
-              <Icon size={18} className="mb-[2px]" />
+              {React.createElement(icon, { size: 18, className: 'mb-[2px]' })}
               {label}
             </button>
           )

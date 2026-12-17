@@ -1,14 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
-import { ShieldCheck, Crosshair, ClipboardList, CheckCircle, XCircle, Users, MapPin, Phone, Clock, X, AlertTriangle } from 'lucide-react';
+import { ShieldCheck, Crosshair, ClipboardList, CheckCircle, XCircle, RefreshCw, MapPin, Phone, Clock, X, AlertTriangle } from 'lucide-react';
 import api from '../api/axios';
 import LocationPicker from '../components/LocationPicker';
 import MapView from '../components/MapView';
 
 export default function AdminPage() {
   const { user } = useAuth();
-  const navigate = useNavigate();
   
   if (!user || (user.role !== 'superadmin' && user.role !== 'hospital_admin')) {
     return <div className="p-10 text-center font-bold text-red-dark">Access Denied</div>;
@@ -25,8 +24,8 @@ export default function AdminPage() {
         </div>
       </div>
       
-      <div className="flex-1 p-5 md:p-7">
-         {user.role === 'superadmin' ? <SuperAdminView /> : <HospitalAdminView />}
+      <div className="flex-1 p-5 pb-28 md:p-7">
+         {user.role === 'superadmin' ? <SuperAdminView /> : <HospitalAdminView key={user.managedHospital || 'new'} />}
       </div>
     </div>
   );
@@ -36,6 +35,9 @@ export default function AdminPage() {
 function SuperAdminView() {
   const [pending, setPending] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [summary, setSummary] = useState(null);
+  const [loadError, setLoadError] = useState('');
+  const [revision, setRevision] = useState(0);
 
   // Rejection modal state
   const [rejectingId, setRejectingId] = useState(null);
@@ -43,27 +45,35 @@ function SuperAdminView() {
   const [rejectLoading, setRejectLoading] = useState(false);
   const [rejectError, setRejectError] = useState('');
 
-  const fetchPending = async () => {
-    try {
-      const res = await api.get('/api/admin/pending');
-      setPending(res.data.hospitals);
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
+  const fetchPending = () => {
+    setLoading(true);
+    setLoadError('');
+    setRevision(n => n + 1);
   };
 
   useEffect(() => {
-    fetchPending();
-  }, []);
+    let active = true;
+    api.get('/api/admin/pending').then(({ data }) => {
+      if (!active) return;
+      if (!Array.isArray(data.hospitals)) throw new Error('Invalid queue');
+      setPending(data.hospitals);
+      setSummary(data.summary || null);
+    }).catch(err => {
+      if (active) setLoadError(err.response?.status === 403
+        ? 'This account no longer has review access. Sign in again.'
+        : 'Could not load hospital submissions. Check your connection and retry.');
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
+  }, [revision]);
 
   const handleApprove = async (id) => {
     try {
       await api.put(`/api/admin/approve/${id}`);
       fetchPending();
     } catch(err) {
-      alert("Failed to approve");
+      alert(err.response?.data?.message || 'Could not approve this listing. Refresh and try again.');
     }
   };
 
@@ -98,16 +108,36 @@ function SuperAdminView() {
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
-      <h2 className="text-[18px] font-bold text-ink flex items-center gap-2"><ClipboardList size={20} className="text-teal"/> Pending Approvals</h2>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-lg font-bold text-ink flex items-center gap-2"><ClipboardList size={20} className="text-teal"/> Hospital reviews</h2>
+        <button onClick={fetchPending} disabled={loading} className="flex items-center gap-2 rounded-xl border border-l3 bg-white px-4 py-2 text-sm font-semibold text-ink disabled:opacity-50">
+          <RefreshCw size={15} className={loading ? 'animate-spin' : ''}/> {loadError ? 'Retry' : 'Refresh'}
+        </button>
+      </div>
+      {!loading && !loadError && summary && (
+        <dl className="grid grid-cols-3 gap-2 md:gap-4">
+          {[['Pending', pending.length], ['Approved', summary.approved], ['Rejected', summary.rejected]].map(([label, count]) => (
+            <div key={label} className="rounded-2xl border border-l3 bg-white p-3 md:p-5">
+              <dt className="text-xs text-mid">{label}</dt>
+              <dd className="text-2xl font-bold text-ink">{count.toLocaleString()}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
       
       {loading ? (
-        <p className="text-mid">Loading...</p>
+        <p role="status" className="text-mid">Loading hospital reviews…</p>
+      ) : loadError ? (
+        <p role="alert" className="rounded-xl bg-red-bg p-5 text-red-dark">{loadError}</p>
       ) : pending.length === 0 ? (
         <div className="bg-white p-8 rounded-2xl border border-l3 text-center text-mid border-dashed">
-          All caught up! No hospitals pending review.
+          <CheckCircle className="mx-auto mb-3 text-teal" size={32}/>
+          <h3 className="font-bold text-ink">No submissions awaiting review</h3>
+          <p className="mt-2 text-sm">New listings and edits appear here after submission. Refresh to check for updates.</p>
         </div>
       ) : (
         <div className="space-y-6">
+          <h3 className="font-semibold text-ink">Pending approvals ({pending.length}) · Oldest first</h3>
           {pending.map(h => (
             <div key={h._id} className="bg-white border border-l3 rounded-2xl shadow-sm overflow-hidden">
               
@@ -284,6 +314,9 @@ function HospitalAdminView() {
   const [imageFile, setImageFile] = useState(null);
   const [uploading, setUploading] = useState(false);
   const [loadingExisting, setLoadingExisting] = useState(!!user.managedHospital);
+  const [profileError, setProfileError] = useState('');
+  const [missing, setMissing] = useState(false);
+  const editing = Boolean(user.managedHospital) && !missing;
   
   const [hospitalStatus, setHospitalStatus] = useState(null);
   const [rejectionReason, setRejectionReason] = useState('');
@@ -311,7 +344,8 @@ function HospitalAdminView() {
             setLocation({ lng: h.location.coordinates[0], lat: h.location.coordinates[1] });
           }
         } catch (err) {
-          console.error("Failed to load existing hospital");
+          if (err.response?.status === 404) setMissing(true);
+          else setProfileError('Your clinic profile could not be loaded. Retry before making changes.');
         } finally {
           setLoadingExisting(false);
         }
@@ -351,7 +385,7 @@ function HospitalAdminView() {
         coordinates: [location.lng, location.lat]
       };
 
-      if (user.managedHospital) {
+      if (editing) {
         // Edit mode
         await api.put(`/api/hospitals/${user.managedHospital}/edit`, payload);
         alert("Hospital profile successfully updated!");
@@ -374,11 +408,18 @@ function HospitalAdminView() {
   };
 
   if (loadingExisting) return <div className="text-center p-10 font-bold text-teal">Loading your clinic profile...</div>;
+  if (profileError) return (
+    <div role="alert" className="rounded-xl bg-white p-6 text-center">
+      <p>{profileError}</p>
+      <button className="mt-4 rounded-xl bg-ink px-5 py-2 text-white" onClick={() => window.location.reload()}>Retry</button>
+    </div>
+  );
 
   return (
     <div className="max-w-2xl mx-auto">
       <div className="bg-white border border-l3 rounded-[20px] p-6 shadow-sm mb-6">
-        <h2 className="text-[18px] font-bold text-ink mb-1">{user.managedHospital ? 'Edit Clinic Profile' : 'New Clinic Profile'}</h2>
+        {missing && <p role="alert" className="mb-4 rounded-xl bg-l1 p-4">Your linked listing could not be found. Refresh to check your account before submitting a new listing.</p>}
+        <h2 className="text-[18px] font-bold text-ink mb-1">{editing ? 'Edit Clinic Profile' : 'New Clinic Profile'}</h2>
         <p className="text-[13px] text-mid mb-6">Update your clinic details so parents can find you.</p>
 
         {hospitalStatus === 'rejected' && (
@@ -510,7 +551,7 @@ function HospitalAdminView() {
           </div>
 
           <button type="submit" disabled={uploading} className="w-full bg-teal text-white font-bold text-[15px] py-4 rounded-xl hover:bg-teal-dark transition-colors shadow-sm disabled:opacity-70 disabled:cursor-not-allowed">
-            {uploading ? 'Submitting...' : (user.managedHospital ? 'Update Profile' : 'Submit for Review')}
+            {uploading ? 'Submitting...' : (editing ? 'Update Profile' : 'Submit for Review')}
           </button>
         </form>
       </div>
