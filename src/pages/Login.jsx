@@ -3,6 +3,7 @@ import { useState, useEffect, useRef } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { useGoogleLogin } from '@react-oauth/google'
 import api from '../api/axios'
+import { useAuth } from '../context/AuthContext'
 import './Login.css'
 
 export default function Login() {
@@ -11,8 +12,13 @@ export default function Login() {
   const navigate = useNavigate()
   const location = useLocation()
 
-  // Where to route the user after a successful login (supports deep linking via shared URLs)
-  const navigateToDestination = () => {
+  const { login } = useAuth()
+
+  const finishLogin = ({ accessToken, token, ...user }) => {
+    const sessionToken = accessToken || token
+    if (!sessionToken || !user._id) throw new Error('Incomplete login response')
+    // PrivateRoute needs both the stored token and the current user.
+    login({ savedHospitals: [], ...user }, sessionToken)
     let from = '/'
     if (location.state?.from?.pathname) {
       from = location.state.from.pathname + (location.state.from.search || '')
@@ -68,8 +74,7 @@ export default function Login() {
     setLoading(true)
     try {
       const res = await api.post('/api/auth/login', loginData)
-      localStorage.setItem('token', res.data.accessToken || res.data.token)
-      navigateToDestination()
+      finishLogin(res.data)
     } catch (err) {
       setError(err.response?.data?.message || 'Login failed. Please try again.')
     } finally {
@@ -89,8 +94,7 @@ export default function Login() {
         password: signupData.password,
         role: signupData.role,
       })
-      localStorage.setItem('token', res.data.accessToken || res.data.token)
-      navigateToDestination()
+      finishLogin(res.data)
     } catch (err) {
       setError(err.response?.data?.message || 'Registration failed. Please try again.')
     } finally {
@@ -103,8 +107,7 @@ export default function Login() {
     setLoading(true)
     try {
       const res = await api.post('/api/auth/google', { access_token: tokenResponse.access_token })
-      localStorage.setItem('token', res.data.accessToken || res.data.token)
-      navigateToDestination()
+      finishLogin(res.data)
     } catch (err) {
       setError(err.response?.data?.message || 'Google sign-in failed. Please try again.')
     } finally {
