@@ -311,6 +311,7 @@ function HospitalAdminView() {
     WEEKDAYS.map(day => ({ day, openTime: '09:00', closeTime: '20:00', isOpen: true }))
   );
   const [location, setLocation] = useState(null);
+  const [locating, setLocating] = useState(false);
   const [imageFile, setImageFile] = useState(null);
   const [uploading, setUploading] = useState(false);
   const [loadingExisting, setLoadingExisting] = useState(!!user.managedHospital);
@@ -546,11 +547,10 @@ function HospitalAdminView() {
             <label className="text-[13px] font-bold text-ink block mb-2 flex items-center gap-1 max-w-full overflow-hidden">
                <Crosshair size={14} className="text-teal" /> Pin Location
             </label>
-            {/* Added key so it safely re-mounts when location is asynchronously fetched */}
-            <LocationPicker key={location ? 'hasLoc' : 'noLoc'} defaultPosition={location} onChange={setLocation} />
+            <LocationPicker position={location} onChange={setLocation} locating={locating} setLocating={setLocating} />
           </div>
 
-          <button type="submit" disabled={uploading} className="w-full bg-teal text-white font-bold text-[15px] py-4 rounded-xl hover:bg-teal-dark transition-colors shadow-sm disabled:opacity-70 disabled:cursor-not-allowed">
+          <button type="submit" disabled={uploading || locating} className="w-full bg-teal text-white font-bold text-[15px] py-4 rounded-xl hover:bg-teal-dark transition-colors shadow-sm disabled:opacity-70 disabled:cursor-not-allowed">
             {uploading ? 'Submitting...' : (editing ? 'Update Profile' : 'Submit for Review')}
           </button>
         </form>
