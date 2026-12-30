@@ -1,3 +1,4 @@
+import { ChangeList, History } from '../components/ListingReview';
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
@@ -40,7 +41,7 @@ function SuperAdminView() {
   const [revision, setRevision] = useState(0);
 
   // Rejection modal state
-  const [rejectingId, setRejectingId] = useState(null);
+  const [rejecting, setRejecting] = useState(null);
   const [rejectReason, setRejectReason] = useState('');
   const [rejectLoading, setRejectLoading] = useState(false);
   const [rejectError, setRejectError] = useState('');
@@ -56,6 +57,9 @@ function SuperAdminView() {
     api.get('/api/admin/pending').then(({ data }) => {
       if (!active) return;
       if (!Array.isArray(data.hospitals)) throw new Error('Invalid queue');
+      if (data.hospitals.some(h => !Number.isInteger(h.revision))) {
+        throw new Error('Review API unavailable');
+      }
       setPending(data.hospitals);
       setSummary(data.summary || null);
     }).catch(err => {
@@ -68,23 +72,23 @@ function SuperAdminView() {
     return () => { active = false; };
   }, [revision]);
 
-  const handleApprove = async (id) => {
+  const handleApprove = async ({ _id: id, revision }) => {
     try {
-      await api.put(`/api/admin/approve/${id}`);
+      await api.put(`/api/admin/approve/${id}`, { revision });
       fetchPending();
     } catch(err) {
       alert(err.response?.data?.message || 'Could not approve this listing. Refresh and try again.');
     }
   };
 
-  const openRejectModal = (id) => {
-    setRejectingId(id);
+  const openRejectModal = (hospital) => {
+    setRejecting(hospital);
     setRejectReason('');
     setRejectError('');
   };
 
   const closeRejectModal = () => {
-    setRejectingId(null);
+    setRejecting(null);
     setRejectReason('');
     setRejectError('');
   };
@@ -96,7 +100,7 @@ function SuperAdminView() {
     }
     setRejectLoading(true);
     try {
-      await api.put(`/api/admin/reject/${rejectingId}`, { reason: rejectReason.trim() });
+      await api.put(`/api/admin/reject/${rejecting._id}`, { revision: rejecting.revision, reason: rejectReason.trim() });
       closeRejectModal();
       fetchPending();
     } catch (err) {
@@ -116,7 +120,7 @@ function SuperAdminView() {
       </div>
       {!loading && !loadError && summary && (
         <dl className="grid grid-cols-3 gap-2 md:gap-4">
-          {[['Pending', pending.length], ['Approved', summary.approved], ['Rejected', summary.rejected]].map(([label, count]) => (
+          {[['In review', pending.length], ['Live', summary.approved], ['Rejected listings', summary.rejected]].map(([label, count]) => (
             <div key={label} className="rounded-2xl border border-l3 bg-white p-3 md:p-5">
               <dt className="text-xs text-mid">{label}</dt>
               <dd className="text-2xl font-bold text-ink">{count.toLocaleString()}</dd>
@@ -137,112 +141,121 @@ function SuperAdminView() {
         </div>
       ) : (
         <div className="space-y-6">
-          <h3 className="font-semibold text-ink">Pending approvals ({pending.length}) · Oldest first</h3>
-          {pending.map(h => (
-            <div key={h._id} className="bg-white border border-l3 rounded-2xl shadow-sm overflow-hidden">
-              
-              {/* Cover Image */}
-              {h.coverImage && (
-                <div className="w-full h-[180px] bg-ink overflow-hidden">
-                  <img src={h.coverImage} alt={h.name} className="w-full h-full object-cover opacity-90" />
-                </div>
-              )}
+          {['Updates', 'New listings'].map(title => {
+            const queue = pending.filter(h => (h.status === 'approved') === (title === 'Updates'));
+            return <section key={title} className="space-y-4">
+              <h3 className="font-semibold text-ink">{title} ({queue.length})</h3>
+              {queue.map(h => (
+                <div key={h._id} className="bg-white border border-l3 rounded-2xl shadow-sm overflow-hidden">
 
-              <div className="p-5 space-y-4">
-                {/* Header */}
-                <div className="flex flex-wrap justify-between items-start gap-3">
-                  <div>
-                    <h3 className="font-bold text-[18px] text-ink">{h.name}</h3>
-                    <p className="text-[13px] text-mid mt-0.5 flex items-center gap-1">
-                      <MapPin size={12} /> {h.address}
-                    </p>
-                  </div>
-                  <span className="text-[11px] font-bold bg-orange/10 text-orange border border-orange/20 px-2 py-1 rounded-md uppercase tracking-wide flex-shrink-0">Pending</span>
-                </div>
-
-                {/* Submitted By */}
-                {h.submittedBy && (
-                  <div className="bg-l1 border border-l3 rounded-xl px-4 py-3 text-[13px]">
-                    <span className="text-mid">Submitted by </span>
-                    <span className="font-bold text-ink">{h.submittedBy.name}</span>
-                    <span className="text-mid"> · {h.submittedBy.email}</span>
-                  </div>
-                )}
-
-                {/* Phone + Badges */}
-                <div className="flex flex-wrap items-center gap-3">
-                  {h.phone && (
-                    <div className="flex items-center gap-1.5 text-[13px] font-semibold text-ink">
-                      <Phone size={14} className="text-teal" /> {h.phone}
+                  {/* Cover Image */}
+                  {h.coverImage && (
+                    <div className="w-full h-[180px] bg-ink overflow-hidden">
+                      <img src={h.coverImage} alt={h.name} className="w-full h-full object-cover opacity-90" />
                     </div>
                   )}
-                  {h.is24x7 && <span className="px-2 py-0.5 text-[11px] font-bold bg-orange/10 text-orange border border-orange/20 rounded-full">24/7</span>}
-                  {h.isEmergency && <span className="px-2 py-0.5 text-[11px] font-bold bg-red-bg text-red-dark border border-red-bdr rounded-full">Emergency</span>}
-                </div>
 
-                {/* Categories */}
-                {h.categories?.length > 0 && (
-                  <div className="flex flex-wrap gap-2">
-                    {h.categories.map(cat => (
-                      <span key={cat} className="px-3 py-1 text-[12px] font-bold bg-teal/10 text-teal border border-teal/20 rounded-full">{cat}</span>
-                    ))}
-                  </div>
-                )}
+                  <div className="p-5 space-y-4">
+                    {/* Header */}
+                    <div className="flex flex-wrap justify-between items-start gap-3">
+                      <div>
+                        <h3 className="font-bold text-[18px] text-ink">{h.name}</h3>
+                        <p className="text-[13px] text-mid mt-0.5 flex items-center gap-1">
+                          <MapPin size={12} /> {h.address}
+                        </p>
+                      </div>
+                      <span className="text-[11px] font-bold bg-orange/10 text-orange border border-orange/20 px-2 py-1 rounded-md uppercase tracking-wide flex-shrink-0">Pending</span>
+                    </div>
 
-                {/* Operating Hours */}
-                {!h.is24x7 && h.operatingHours?.length > 0 && (
-                  <div>
-                    <p className="text-[12px] font-bold text-ink flex items-center gap-1 mb-2"><Clock size={13} className="text-teal"/> Operating Hours</p>
-                    <div className="border border-l3 rounded-xl overflow-hidden divide-y divide-l3 text-[12px]">
-                      {h.operatingHours.map((oh, idx) => (
-                        <div key={idx} className="flex justify-between px-4 py-2">
-                          <span className="text-mid w-20">{oh.day?.slice(0,3)}</span>
-                          <span className={oh.isOpen ? 'text-ink font-semibold' : 'text-red-dark'}>
-                            {oh.isOpen ? `${oh.openTime} – ${oh.closeTime}` : 'Closed'}
-                          </span>
+                    {/* Submitted By */}
+                    {h.submittedBy && (
+                      <div className="bg-l1 border border-l3 rounded-xl px-4 py-3 text-[13px]">
+                        <span className="text-mid">Submitted by </span>
+                        <span className="font-bold text-ink">{h.submittedBy.name}</span>
+                        <span className="text-mid"> · {h.submittedBy.email}</span>
+                      </div>
+                    )}
+
+                    <ChangeList hospital={h} />
+                    <History hospital={h} />
+                    {!h.review && <>
+                      {/* Phone + Badges */}
+                      <div className="flex flex-wrap items-center gap-3">
+                        {h.phone && (
+                          <div className="flex items-center gap-1.5 text-[13px] font-semibold text-ink">
+                            <Phone size={14} className="text-teal" /> {h.phone}
+                          </div>
+                        )}
+                        {h.is24x7 && <span className="px-2 py-0.5 text-[11px] font-bold bg-orange/10 text-orange border border-orange/20 rounded-full">24/7</span>}
+                        {h.isEmergency && <span className="px-2 py-0.5 text-[11px] font-bold bg-red-bg text-red-dark border border-red-bdr rounded-full">Emergency</span>}
+                      </div>
+
+                      {/* Categories */}
+                      {h.categories?.length > 0 && (
+                        <div className="flex flex-wrap gap-2">
+                          {h.categories.map(cat => (
+                            <span key={cat} className="px-3 py-1 text-[12px] font-bold bg-teal/10 text-teal border border-teal/20 rounded-full">{cat}</span>
+                          ))}
                         </div>
-                      ))}
+                      )}
+
+                      {/* Operating Hours */}
+                      {!h.is24x7 && h.operatingHours?.length > 0 && (
+                        <div>
+                          <p className="text-[12px] font-bold text-ink flex items-center gap-1 mb-2"><Clock size={13} className="text-teal"/> Operating Hours</p>
+                          <div className="border border-l3 rounded-xl overflow-hidden divide-y divide-l3 text-[12px]">
+                            {h.operatingHours.map((oh, idx) => (
+                              <div key={idx} className="flex justify-between px-4 py-2">
+                                <span className="text-mid w-20">{oh.day?.slice(0,3)}</span>
+                                <span className={oh.isOpen ? 'text-ink font-semibold' : 'text-red-dark'}>
+                                  {oh.isOpen ? `${oh.openTime} – ${oh.closeTime}` : 'Closed'}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Map */}
+                      {h.location?.coordinates && (
+                        <div>
+                          <p className="text-[12px] font-bold text-ink flex items-center gap-1 mb-2"><MapPin size={13} className="text-teal"/> Location</p>
+                          <MapView
+                            hospitals={[h]}
+                            centerLat={h.location.coordinates[1]}
+                            centerLng={h.location.coordinates[0]}
+                            zoom={14}
+                            height="220px"
+                          />
+                        </div>
+                      )}
+
+                    </>}
+                    {/* Action Buttons */}
+                    <div className="flex gap-3 pt-2">
+                      <button
+                        onClick={() => handleApprove(h)}
+                        className="flex-1 flex items-center justify-center gap-1.5 bg-[#EAF7F4] hover:bg-teal text-teal hover:text-white py-3 rounded-xl text-[13px] font-bold transition-colors border border-teal"
+                      >
+                        <CheckCircle size={16} /> Approve
+                      </button>
+                      <button
+                        onClick={() => openRejectModal(h)}
+                        className="flex-1 flex items-center justify-center gap-1.5 bg-red-bg hover:bg-red-dark text-red-dark hover:text-white py-3 rounded-xl text-[13px] font-bold transition-colors border border-red-bdr"
+                      >
+                        <XCircle size={16} /> Reject
+                      </button>
                     </div>
                   </div>
-                )}
-
-                {/* Map */}
-                {h.location?.coordinates && (
-                  <div>
-                    <p className="text-[12px] font-bold text-ink flex items-center gap-1 mb-2"><MapPin size={13} className="text-teal"/> Location</p>
-                    <MapView
-                      hospitals={[h]}
-                      centerLat={h.location.coordinates[1]}
-                      centerLng={h.location.coordinates[0]}
-                      zoom={14}
-                      height="220px"
-                    />
-                  </div>
-                )}
-
-                {/* Action Buttons */}
-                <div className="flex gap-3 pt-2">
-                  <button
-                    onClick={() => handleApprove(h._id)}
-                    className="flex-1 flex items-center justify-center gap-1.5 bg-[#EAF7F4] hover:bg-teal text-teal hover:text-white py-3 rounded-xl text-[13px] font-bold transition-colors border border-teal"
-                  >
-                    <CheckCircle size={16} /> Approve
-                  </button>
-                  <button
-                    onClick={() => openRejectModal(h._id)}
-                    className="flex-1 flex items-center justify-center gap-1.5 bg-red-bg hover:bg-red-dark text-red-dark hover:text-white py-3 rounded-xl text-[13px] font-bold transition-colors border border-red-bdr"
-                  >
-                    <XCircle size={16} /> Reject
-                  </button>
                 </div>
-              </div>
-            </div>
-          ))}
+              ))}
+            </section>;
+          })}
         </div>
       )}
 
       {/* Rejection Modal */}
-      {rejectingId && (
+      {rejecting && (
         <div className="fixed inset-0 z-50 flex items-end md:items-center justify-center">
           {/* Backdrop */}
           <div className="absolute inset-0 bg-ink/60 backdrop-blur-sm" onClick={closeRejectModal} />
@@ -254,7 +267,7 @@ function SuperAdminView() {
                 <AlertTriangle size={18} className="text-red-dark" />
               </div>
               <div>
-                <h3 className="text-[16px] font-bold text-ink">Reject Hospital</h3>
+                <h3 className="text-[16px] font-bold text-ink">{rejecting.review ? 'Reject changes' : 'Reject listing'}</h3>
                 <p className="text-[12px] text-mid">The hospital admin will be notified with your reason.</p>
               </div>
               <button onClick={closeRejectModal} className="ml-auto p-2 rounded-full hover:bg-l1 text-mid transition-colors">
@@ -266,6 +279,7 @@ function SuperAdminView() {
             <textarea
               className="w-full border border-l3 rounded-xl p-4 text-[14px] text-ink outline-none focus:border-red-dark min-h-[120px] resize-none transition-colors bg-l1"
               placeholder="e.g. The clinic address is incomplete. Please provide a valid street address and PIN code."
+              maxLength={1000}
               value={rejectReason}
               onChange={e => { setRejectReason(e.target.value); setRejectError(''); }}
             />
@@ -307,6 +321,7 @@ function HospitalAdminView() {
     name: '', address: '', phone: '', is24x7: false, isEmergency: false
   });
   const [categories, setCategories] = useState([]);
+  const [hoursEdited, setHoursEdited] = useState(false);
   const [operatingHours, setOperatingHours] = useState(
     WEEKDAYS.map(day => ({ day, openTime: '09:00', closeTime: '20:00', isOpen: true }))
   );
@@ -319,19 +334,22 @@ function HospitalAdminView() {
   const [missing, setMissing] = useState(false);
   const editing = Boolean(user.managedHospital) && !missing;
   
-  const [hospitalStatus, setHospitalStatus] = useState(null);
-  const [rejectionReason, setRejectionReason] = useState('');
+  const [listing, setListing] = useState(null);
+  const hospitalStatus = listing?.status;
+  const rejectionReason = listing?.rejectionReason;
   
   useEffect(() => {
     // If user already owns a hospital, fetch its data for EDIT mode
     if (user.managedHospital) {
       const fetchExisting = async () => {
         try {
-          const res = await api.get(`/api/hospitals/${user.managedHospital}`);
-          const h = res.data;
-          
-          setHospitalStatus(h.status);
-          if (h.rejectionReason) setRejectionReason(h.rejectionReason);
+          const res = await api.get(`/api/hospitals/${user.managedHospital}?review=1`);
+          if (!Number.isInteger(res.data.revision)) {
+            setProfileError('The review service needs an update. Retry once the API is deployed.');
+            return;
+          }
+          setListing(res.data);
+          const h = { ...res.data, ...res.data.review?.changes };
 
           setFormData({
             name: h.name, address: h.address, phone: h.phone, 
@@ -339,7 +357,7 @@ function HospitalAdminView() {
           });
           setCategories(h.categories || []);
           if (h.operatingHours && h.operatingHours.length > 0) {
-            setOperatingHours(h.operatingHours);
+            setOperatingHours(h.operatingHours.map(hour => ({ ...hour })));
           }
           if (h.location?.coordinates) {
             setLocation({ lng: h.location.coordinates[0], lat: h.location.coordinates[1] });
@@ -379,25 +397,24 @@ function HospitalAdminView() {
 
       const payload = {
         ...formData,
+        revision: listing?.revision,
         phone: formData.phone?.trim() || '0000000000',
         categories: categories,
-        ...(finalImageUrl && { coverImage: finalImageUrl }),
-        operatingHours: operatingHours, 
+        coverImage: finalImageUrl || listing?.review?.changes?.coverImage,
+        operatingHours: !editing || hoursEdited ? operatingHours : listing?.review?.changes?.operatingHours,
         coordinates: [location.lng, location.lat]
       };
 
       if (editing) {
         // Edit mode
         await api.put(`/api/hospitals/${user.managedHospital}/edit`, payload);
-        alert("Hospital profile successfully updated!");
+        alert("Changes submitted for review.");
         navigate('/home');
       } else {
         // Submit mode
         await api.post('/api/hospitals/submit', payload);
         alert("Successfully submitted for review!");
         await fetchMe(); // Refresh context so App knows they now manage a hospital
-        // Set local state status so UI visibly updates since we are not navigating
-        setHospitalStatus('pending');
         navigate('/home');
       }
     } catch (err) {
@@ -423,6 +440,16 @@ function HospitalAdminView() {
         <h2 className="text-[18px] font-bold text-ink mb-1">{editing ? 'Edit Clinic Profile' : 'New Clinic Profile'}</h2>
         <p className="text-[13px] text-mid mb-6">Update your clinic details so parents can find you.</p>
 
+        <ChangeList hospital={listing || {}} />
+        <History hospital={listing} />
+        {listing?.review && (
+          <div role="status" className="rounded-xl bg-l1 p-4 mb-4 text-sm">
+            {listing.review.state === 'pending'
+              ? 'Changes awaiting review. Your published listing remains visible.'
+              : 'Changes rejected. Your published listing is unchanged. Correct the proposed details below and resubmit.'}
+            {rejectionReason && <p className="mt-2 font-semibold text-red-dark">{rejectionReason}</p>}
+          </div>
+        )}
         {hospitalStatus === 'rejected' && (
           <div className="bg-red-bg border border-red-bdr p-4 rounded-xl text-red-dark text-[13px] mb-6 flex gap-3">
              <ShieldCheck size={18} className="flex-shrink-0 mt-0.5" />
@@ -442,16 +469,16 @@ function HospitalAdminView() {
           </div>
         )}
 
-        {hospitalStatus === 'approved' && (
+        {hospitalStatus === 'approved' && !listing?.review && (
           <div className="bg-green-bg border border-green-bdr p-4 rounded-xl text-green-dark text-[13px] mb-6 flex items-center gap-3">
              <CheckCircle size={18} className="flex-shrink-0" />
              <div>
-               <strong>Approved!</strong> Your clinic is actively live and visible to all parents. Modifying the form will put it back into pending status.
+               <strong>Approved!</strong> Your clinic is actively live and visible to all parents. Edits go to review while your current details stay published.
              </div>
           </div>
         )}
 
-        <form className="space-y-5" onSubmit={handleSubmit}>
+        {listing?.review?.state !== 'pending' && <form className="space-y-5" onSubmit={handleSubmit}>
           <div>
             <label className="text-[13px] font-bold text-ink block mb-1">Clinic Name <span className="text-red-dark">*</span></label>
             <input type="text" className="w-full border border-l3 rounded-xl p-3 text-[14px]" placeholder="e.g. Apollo Kids Clinic" 
@@ -491,7 +518,10 @@ function HospitalAdminView() {
           </div>
 
           <div>
-            <label className="text-[13px] font-bold text-ink block mb-1">Upload Cover Photo <span className="text-red-dark">*</span></label>
+            {(listing?.review?.changes?.coverImage || listing?.coverImage) && (
+              <img className="mb-3 rounded-xl max-h-40" alt="Clinic cover" src={listing.review?.changes?.coverImage || listing.coverImage} />
+            )}
+            <label className="text-[13px] font-bold text-ink block mb-1">Upload Cover Photo (optional)</label>
             <input 
               type="file" 
               accept="image/*"
@@ -517,7 +547,7 @@ function HospitalAdminView() {
           {!formData.is24x7 && (
             <div>
               <label className="text-[13px] font-bold text-ink block mb-2">Operating Hours <span className="text-red-dark">*</span></label>
-              <div className="border border-l3 rounded-xl overflow-hidden divide-y divide-l3">
+              <div className="border border-l3 rounded-xl overflow-hidden divide-y divide-l3" onChange={() => setHoursEdited(true)}>
                 {operatingHours.map((oh, idx) => (
                   <div key={oh.day} className="flex items-center px-4 py-3 bg-white gap-3">
                     <label className="w-24 text-[13px] font-bold flex items-center gap-2">
@@ -551,9 +581,9 @@ function HospitalAdminView() {
           </div>
 
           <button type="submit" disabled={uploading || locating} className="w-full bg-teal text-white font-bold text-[15px] py-4 rounded-xl hover:bg-teal-dark transition-colors shadow-sm disabled:opacity-70 disabled:cursor-not-allowed">
-            {uploading ? 'Submitting...' : (editing ? 'Update Profile' : 'Submit for Review')}
+            {uploading ? 'Submitting...' : (editing ? 'Submit Changes for Review' : 'Submit for Review')}
           </button>
-        </form>
+        </form>}
       </div>
     </div>
   )

@@ -6,6 +6,14 @@ The modern, responsive web application for **KidSure** — a location-aware paed
 
 ---
 
+## Hospital reviews
+
+Hospital admins can submit changes from /admin. The existing listing stays live while an update awaits review. Rejected proposals reopen with the proposed values and reviewer feedback. Refresh the dashboard to see the latest decision.
+
+Superadmins see separate queues for updates and new listings. Compare published and proposed details, including map pins when the location changes. Priority updates appear first. Rejection requires a reason. If another reviewer acts first, refresh before retrying.
+
+Deploy the matching review API before this client. Each edit and decision sends the version displayed on the dashboard.
+
 ## Features
 
 ### 🌟 Recently Integrated (`feature/hospital-discovery`)
