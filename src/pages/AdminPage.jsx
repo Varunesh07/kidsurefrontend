@@ -1,4 +1,5 @@
 import { ChangeList, History } from '../components/ListingReview';
+import HospitalDirectory from '../components/HospitalDirectory';
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
@@ -9,6 +10,7 @@ import MapView from '../components/MapView';
 
 export default function AdminPage() {
   const { user } = useAuth();
+  const [tab, setTab] = useState('Reviews');
   
   if (!user || (user.role !== 'superadmin' && user.role !== 'hospital_admin')) {
     return <div className="p-10 text-center font-bold text-red-dark">Access Denied</div>;
@@ -26,7 +28,19 @@ export default function AdminPage() {
       </div>
       
       <div className="flex-1 p-5 pb-28 md:p-7">
-         {user.role === 'superadmin' ? <SuperAdminView /> : <HospitalAdminView key={user.managedHospital || 'new'} />}
+        {user.role === 'superadmin' ? <>
+          <nav aria-label="Administration" className="flex flex-wrap gap-2 max-w-4xl mx-auto mb-6">
+            {['Reviews', 'Hospitals', 'Activity', 'Add listing'].map(label => (
+              <button key={label} aria-pressed={tab === label} onClick={() => setTab(label)}
+                className={'rounded-full px-4 py-2 text-sm font-semibold ' + (tab === label ? 'bg-ink text-white' : 'bg-white text-mid border border-l3')}>
+                {label}
+              </button>
+            ))}
+          </nav>
+          {tab === 'Reviews' && <SuperAdminView />}
+          {tab === 'Add listing' && <HospitalAdminView onCreated={() => setTab('Reviews')} />}
+          {(tab === 'Hospitals' || tab === 'Activity') && <HospitalDirectory key={tab} activity={tab === 'Activity'} />}
+        </> : <HospitalAdminView key={user.managedHospital || 'new'} />}
       </div>
     </div>
   );
@@ -161,7 +175,7 @@ function SuperAdminView() {
                       <div>
                         <h3 className="font-bold text-[18px] text-ink">{h.name}</h3>
                         <p className="text-[13px] text-mid mt-0.5 flex items-center gap-1">
-                          <MapPin size={12} /> {h.address}
+                          <MapPin size={12} /> {h.address} {h.district}
                         </p>
                       </div>
                       <span className="text-[11px] font-bold bg-orange/10 text-orange border border-orange/20 px-2 py-1 rounded-md uppercase tracking-wide flex-shrink-0">Pending</span>
@@ -177,6 +191,7 @@ function SuperAdminView() {
                     )}
 
                     <ChangeList hospital={h} />
+                    {h.isActive === false && <p className="text-red-dark">Disabled. Approval will keep this listing hidden.</p>}
                     <History hospital={h} />
                     {!h.review && <>
                       {/* Phone + Badges */}
@@ -314,11 +329,12 @@ function SuperAdminView() {
 const AVAILABLE_CATEGORIES = ['Paediatric', 'General', 'Emergency', 'Surgery', 'ENT', 'Dermatology', 'Orthopaedic', 'Neurology'];
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
-function HospitalAdminView() {
+function HospitalAdminView({ onCreated }) {
   const { user, fetchMe } = useAuth();
+  const managedId = onCreated ? null : user.managedHospital;
   const navigate = useNavigate();
   const [formData, setFormData] = useState({
-    name: '', address: '', phone: '', is24x7: false, isEmergency: false
+    name: '', address: '', district: '', phone: '', is24x7: false, isEmergency: false
   });
   const [categories, setCategories] = useState([]);
   const [hoursEdited, setHoursEdited] = useState(false);
@@ -329,10 +345,10 @@ function HospitalAdminView() {
   const [locating, setLocating] = useState(false);
   const [imageFile, setImageFile] = useState(null);
   const [uploading, setUploading] = useState(false);
-  const [loadingExisting, setLoadingExisting] = useState(!!user.managedHospital);
+  const [loadingExisting, setLoadingExisting] = useState(!!managedId);
   const [profileError, setProfileError] = useState('');
   const [missing, setMissing] = useState(false);
-  const editing = Boolean(user.managedHospital) && !missing;
+  const editing = Boolean(managedId) && !missing;
   
   const [listing, setListing] = useState(null);
   const hospitalStatus = listing?.status;
@@ -340,10 +356,10 @@ function HospitalAdminView() {
   
   useEffect(() => {
     // If user already owns a hospital, fetch its data for EDIT mode
-    if (user.managedHospital) {
+    if (managedId) {
       const fetchExisting = async () => {
         try {
-          const res = await api.get(`/api/hospitals/${user.managedHospital}?review=1`);
+          const res = await api.get(`/api/hospitals/${managedId}?review=1`);
           if (!Number.isInteger(res.data.revision)) {
             setProfileError('The review service needs an update. Retry once the API is deployed.');
             return;
@@ -352,7 +368,7 @@ function HospitalAdminView() {
           const h = { ...res.data, ...res.data.review?.changes };
 
           setFormData({
-            name: h.name, address: h.address, phone: h.phone, 
+            name: h.name, address: h.address, district: h.district || '', phone: h.phone,
             is24x7: h.is24x7, isEmergency: h.isEmergency
           });
           setCategories(h.categories || []);
@@ -371,7 +387,7 @@ function HospitalAdminView() {
       };
       fetchExisting();
     }
-  }, [user.managedHospital]);
+  }, [managedId]);
 
   const toggleCategory = (cat) => {
     setCategories(prev => prev.includes(cat) ? prev.filter(c => c !== cat) : [...prev, cat]);
@@ -407,13 +423,14 @@ function HospitalAdminView() {
 
       if (editing) {
         // Edit mode
-        await api.put(`/api/hospitals/${user.managedHospital}/edit`, payload);
+        await api.put(`/api/hospitals/${managedId}/edit`, payload);
         alert("Changes submitted for review.");
         navigate('/home');
       } else {
         // Submit mode
         await api.post('/api/hospitals/submit', payload);
         alert("Successfully submitted for review!");
+        if (onCreated) return onCreated();
         await fetchMe(); // Refresh context so App knows they now manage a hospital
         navigate('/home');
       }
@@ -442,10 +459,15 @@ function HospitalAdminView() {
 
         <ChangeList hospital={listing || {}} />
         <History hospital={listing} />
+        {listing?.isActive === false && <div role="status" className="rounded-xl bg-red-bg text-red-dark p-4 mb-4 text-sm">
+          <strong>Listing disabled</strong>
+          <p className="break-words">{listing.disabledReason}</p>
+          <p>Parents cannot see this listing. Only a superadmin can enable it again.</p>
+        </div>}
         {listing?.review && (
           <div role="status" className="rounded-xl bg-l1 p-4 mb-4 text-sm">
             {listing.review.state === 'pending'
-              ? 'Changes awaiting review. Your published listing remains visible.'
+              ? 'Changes awaiting review. Your current listing is unchanged.'
               : 'Changes rejected. Your published listing is unchanged. Correct the proposed details below and resubmit.'}
             {rejectionReason && <p className="mt-2 font-semibold text-red-dark">{rejectionReason}</p>}
           </div>
@@ -469,7 +491,7 @@ function HospitalAdminView() {
           </div>
         )}
 
-        {hospitalStatus === 'approved' && !listing?.review && (
+        {hospitalStatus === 'approved' && listing?.isActive !== false && !listing?.review && (
           <div className="bg-green-bg border border-green-bdr p-4 rounded-xl text-green-dark text-[13px] mb-6 flex items-center gap-3">
              <CheckCircle size={18} className="flex-shrink-0" />
              <div>
@@ -491,6 +513,10 @@ function HospitalAdminView() {
               value={formData.phone} onChange={e => setFormData({...formData, phone: e.target.value})} />
           </div>
 
+          <label className="block text-[13px] font-bold text-ink">City or district
+            <input className="block w-full rounded-xl border border-l3 p-3 mt-1 font-normal" placeholder="e.g. Coimbatore"
+              value={formData.district} onChange={e => setFormData({ ...formData, district: e.target.value })} />
+          </label>
           <div>
             <label className="text-[13px] font-bold text-ink block mb-1">Full Address <span className="text-red-dark">*</span></label>
             <textarea className="w-full border border-l3 rounded-xl p-3 text-[14px] min-h-[80px]" placeholder="Street address..."

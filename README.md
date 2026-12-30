@@ -6,6 +6,14 @@ The modern, responsive web application for **KidSure** — a location-aware paed
 
 ---
 
+## Superadmin directory
+
+At /admin, open **Hospitals** and search by hospital, address, city, district or submitter. Combine filters and select Search. Results are paged in groups of 20. Potential duplicates share a normalized name and address. Compare coordinates and listing IDs before acting.
+
+Select a listing to inspect the map, submitter, history and pending changes. Disable temporarily hides it and shows the reason to the hospital admin. Enabling restores visibility only for approved listings. Permanent deletion requires the exact name and a reason. **Activity** records these actions even after deletion. **Add listing** submits a new record for review.
+
+Deploy the matching backend first. The management actions require a MongoDB replica set or sharded cluster for transactions.
+
 ## Hospital reviews
 
 Hospital admins can submit changes from /admin. The existing listing stays live while an update awaits review. Rejected proposals reopen with the proposed values and reviewer feedback. Refresh the dashboard to see the latest decision.

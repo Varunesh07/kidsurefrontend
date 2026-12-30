@@ -1,7 +1,7 @@
 import MapView from './MapView';
 
 const labels = {
-  name: 'Clinic name', address: 'Address', phone: 'Phone', coverImage: 'Cover photo',
+  name: 'Clinic name', address: 'Address', district: 'City or district', phone: 'Phone', coverImage: 'Cover photo',
   location: 'Location', categories: 'Departments', operatingHours: 'Opening hours',
   isEmergency: 'Emergency care', is24x7: 'Open 24/7',
 };
