@@ -321,16 +321,19 @@ export default function HospitalDiscoveryPage() {
           {/* Search bar & District Selector Row */}
           <div className="grid grid-cols-1 md:grid-cols-12 gap-3 mb-3">
             <div className={`relative ${discoveryMode === 'district' ? 'md:col-span-8' : 'md:col-span-12'}`}>
-              <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+              <Search size={18} aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
+                aria-label="Search hospitals"
                 placeholder="Search hospital name, area, or facility..."
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2.5 pl-10 pr-4 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:bg-white focus:border-[#1FB29C] focus:ring-2 focus:ring-[#1FB29C]/10 transition-all"
+                className="w-full min-w-0 h-[52px] bg-slate-50 border border-slate-200 rounded-xl py-3 pl-12 pr-12 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:bg-white focus:border-[#1FB29C] focus:ring-2 focus:ring-[#1FB29C]/10 transition-all"
               />
               {searchQuery && (
                 <button 
+                  type="button"
+                  aria-label="Clear hospital search"
                   onClick={() => setSearchQuery('')}
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
                 >

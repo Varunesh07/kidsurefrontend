@@ -114,13 +114,13 @@ h2 { font-family: 'Fraunces', serif; font-size: clamp(20px, 2.2vw, 26px); font-w
 .shell.signup .subh { margin-bottom: 10px; }
 label { display: block; font-size: 10.5px; font-weight: 700; color: var(--text); margin-bottom: 4px; letter-spacing: .06em; text-transform: uppercase; }
 
-input:not([type=checkbox]), select {
+.shell input:not([type=checkbox]), .shell select {
   width: 100%; padding: 10px 14px; border: 1.5px solid var(--border); border-radius: 10px;
   background: var(--surface); font-family: 'Outfit', sans-serif; font-size: 13.5px; color: var(--text);
   outline: none; transition: border .2s, box-shadow .2s;
 }
-input:not([type=checkbox]):focus, select:focus { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(53, 144, 212, .1); }
-input::placeholder { color: var(--muted); font-weight: 300; }
+.shell input:not([type=checkbox]):focus, .shell select:focus { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(53, 144, 212, .1); }
+.shell input::placeholder { color: var(--muted); font-weight: 300; }
 
 .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 
@@ -202,7 +202,7 @@ input::placeholder { color: var(--muted); font-weight: 300; }
   h2 { font-size: 21px; }
   .subh { font-size: 12px; margin-bottom: 14px; }
   .field { margin-bottom: 8px; }
-  input:not([type=checkbox]) { padding: 9px 13px; font-size: 16px; } /* 16px prevents iOS zoom */
+  .shell input:not([type=checkbox]) { padding: 9px 13px; font-size: 16px; } /* 16px prevents iOS zoom */
   .forgot { margin-bottom: 10px; }
   .btn { padding: 13px; font-size: 15px; }
   .divider { margin: 8px 0; }
