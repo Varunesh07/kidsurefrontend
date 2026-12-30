@@ -1,5 +1,6 @@
 import { ChangeList, History } from '../components/ListingReview';
 import HospitalDirectory from '../components/HospitalDirectory';
+import AdminNotifications from '../components/AdminNotifications';
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
@@ -25,6 +26,7 @@ export default function AdminPage() {
           <h1 className="font-serif text-[20px] font-bold text-white leading-tight">Admin Dashboard</h1>
           <p className="text-[12px] text-l3">Logged in as {user.role}</p>
         </div>
+        <AdminNotifications key={user._id} />
       </div>
       
       <div className="flex-1 p-5 pb-28 md:p-7">
