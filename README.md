@@ -67,7 +67,7 @@ Open http://localhost:5173. Use the same hostname for the local frontend and API
 
 ## Authentication and administration
 
-Axios attaches the access JWT from localStorage and sends credentialed requests. The backend issues an HttpOnly refresh cookie. The client coordinates concurrent expired-token requests through a single refresh, then replays queued requests. Failed refresh clears the session. The default token lifetimes are 15 minutes and 7 days.
+Axios attaches the current access JWT from localStorage and removes stale headers when signed out. The backend issues an HttpOnly refresh cookie. Bootstrap and expired-token requests share one refresh promise per application context. Delayed 401 responses reuse the updated token and each request retries at most once. Logout invalidates the local session generation immediately, waits for any ongoing refresh response and sends the family-revocation request. Previously issued access JWTs remain valid until their original expiry. Cross-tab coordination is deferred. Strict replay detection or a lost refresh response may require another sign-in. Default token lifetimes are 15 minutes and 7 days.
 
 The backend enforces three roles: user, hospital_admin and superadmin.
 
@@ -86,6 +86,7 @@ Hospital administrators can submit profiles and edits. Existing approved listing
 ## Validation
 
     node test/axiosInterceptor.test.js
+    node test/refreshCoordination.test.js
     npm run lint
     npm run build
     npm run preview

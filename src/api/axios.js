@@ -1,152 +1,127 @@
-import axios from 'axios'
+﻿import axios from 'axios'
 
 const getBaseURL = () => {
-  const envUrl = import.meta.env.VITE_API_URL || 'http://localhost:5000'
-  if (
-    typeof window !== 'undefined' &&
-    window.location.hostname &&
-    window.location.hostname !== 'localhost' &&
-    envUrl.includes('localhost')
-  ) {
+  const envUrl = import.meta.env?.VITE_API_URL || 'http://localhost:5000'
+  if (typeof window !== 'undefined' && window.location.hostname &&
+      window.location.hostname !== 'localhost' && envUrl.includes('localhost')) {
     return envUrl.replace('localhost', window.location.hostname)
   }
   return envUrl
 }
 
-// Create Axios instance with withCredentials enabled so HttpOnly cookies are automatically sent
-const api = axios.create({
-  baseURL: getBaseURL(),
-  withCredentials: true,
-})
+const api = axios.create({ baseURL: getBaseURL(), withCredentials: true })
 
-// Attach current access token to Authorization header
-api.interceptors.request.use((config) => {
-  const token = localStorage.getItem('token')
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`
+let refreshInFlight = null
+let logoutInFlight = null
+let generation = 0
+let signedOut = false
+
+export const sessionGeneration = () => generation
+
+export function startSession(token) {
+  generation++
+  signedOut = false
+  localStorage.setItem('token', token)
+}
+
+export function clearSession() {
+  generation++
+  signedOut = true
+  localStorage.removeItem('token')
+}
+
+function redirectToLogin() {
+  if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
+    window.location.href = '/login'
   }
+}
+
+api.interceptors.request.use(async config => {
+  // If sign-in is opened while logout is finishing, send it after cookie clearing.
+  if (logoutInFlight && ['/api/auth/login', '/api/auth/register', '/api/auth/google'].includes(config.url)) {
+    await logoutInFlight.catch(() => {})
+  }
+  if (config._retry && config._sessionGeneration !== generation) {
+    throw new Error('Session ended before replay')
+  }
+  // Never inherit a bearer from a previous session or replay config.
+  const token = signedOut ? null : localStorage.getItem('token')
+  if (token) config.headers.set('Authorization', 'Bearer ' + token)
+  else config.headers.delete('Authorization')
+  config._sessionGeneration = generation
   return config
 })
 
-// Queue state for silent refresh of multiple concurrent requests
-let isRefreshing = false
-let failedQueue = []
+export function refreshSession() {
+  if (signedOut || logoutInFlight) return Promise.reject(new Error('Session ended'))
+  if (refreshInFlight) return refreshInFlight
 
-const processQueue = (error, token = null) => {
-  failedQueue.forEach((prom) => {
-    if (error) {
-      prom.reject(error)
-    } else {
-      prom.resolve(token)
+  const started = generation
+  const request = (async () => {
+    try {
+      const { data } = await api.post('/api/auth/refresh')
+      const token = data?.accessToken || data?.token
+      if (!token || generation !== started || signedOut) throw new Error('Refresh session ended')
+      localStorage.setItem('token', token)
+      return token
+    } catch (error) {
+      if (generation === started) {
+        clearSession()
+        redirectToLogin()
+      }
+      throw error
+    } finally {
+      refreshInFlight = null
     }
-  })
-  failedQueue = []
+  })()
+  refreshInFlight = request
+  return request
 }
 
-api.interceptors.response.use(
-  (res) => res,
-  async (err) => {
-    const originalRequest = err.config
-
-    // If there is no response (e.g. network failure) or request was cancelled
-    if (!err.response || !originalRequest) {
-      return Promise.reject(err)
+export function logoutSession() {
+  if (logoutInFlight) return logoutInFlight
+  // Invalidate local state immediately, then wait for any Set-Cookie from refresh
+  // before sending logout. A successful late refresh cannot restore localStorage.
+  clearSession()
+  const outstanding = refreshInFlight
+  const request = (async () => {
+    try {
+      if (outstanding) await outstanding.catch(() => {})
+      await api.post('/api/auth/logout')
+    } finally {
+      logoutInFlight = null
     }
+  })()
+  logoutInFlight = request
+  return request
+}
 
-    // SAFEGUARD B: Never intercept /api/auth/refresh itself if it returns 401!
-    // Prevents infinite refresh loops: refresh -> 401 -> refresh -> 401...
-    if (originalRequest.url?.includes('/api/auth/refresh')) {
-      processQueue(err, null)
-      localStorage.removeItem('token')
-      return Promise.reject(err)
+api.interceptors.response.use(res => res, async error => {
+  const config = error.config
+  if (!error.response || !config) throw error
+  const path = config.url || ''
+  if (path.includes('/api/auth/refresh') || path.includes('/api/auth/logout')) throw error
+  if (config._sessionGeneration !== generation || signedOut) throw error
+
+  const expired = error.response.status === 401 && error.response.data?.code === 'TOKEN_EXPIRED'
+  if (expired && !config._retry) {
+    config._retry = true
+    const started = generation
+    const current = localStorage.getItem('token')
+    // A slow 401 may refer to the token already replaced by another request.
+    if (!current || config.headers.get('Authorization') === 'Bearer ' + current) {
+      await refreshSession()
     }
-
-    // Check if error is 401 with code 'TOKEN_EXPIRED'
-    const isTokenExpired =
-      err.response.status === 401 &&
-      err.response.data?.code === 'TOKEN_EXPIRED'
-
-    if (isTokenExpired && !originalRequest._retry) {
-      // SAFEGUARD A: Mark request as retried so it can only be retried once
-      originalRequest._retry = true
-
-      // If a refresh is already in-flight, queue this request
-      if (isRefreshing) {
-        return new Promise((resolve, reject) => {
-          failedQueue.push({ resolve, reject })
-        })
-          .then((newToken) => {
-            originalRequest.headers.Authorization = `Bearer ${newToken}`
-            return api(originalRequest)
-          })
-          .catch((queueErr) => {
-            return Promise.reject(queueErr)
-          })
-      }
-
-      isRefreshing = true
-
-      try {
-        // Send refresh request. The HttpOnly cookie 'refreshToken' is automatically sent by the browser.
-        const refreshResponse = await api.post('/api/auth/refresh')
-        const newAccessToken =
-          refreshResponse.data?.accessToken || refreshResponse.data?.token
-
-        if (!newAccessToken) {
-          throw new Error('No access token returned from refresh endpoint')
-        }
-
-        // Store updated access token in localStorage
-        localStorage.setItem('token', newAccessToken)
-
-        // Update default header on axios instance
-        api.defaults.headers.common.Authorization = `Bearer ${newAccessToken}`
-
-        // Resolve all queued requests with the new token
-        processQueue(null, newAccessToken)
-
-        // Retry the original request with the fresh token
-        originalRequest.headers.Authorization = `Bearer ${newAccessToken}`
-        return api(originalRequest)
-      } catch (refreshErr) {
-        // SAFEGUARD C: Handle refresh failure cleanly
-        processQueue(refreshErr, null)
-        localStorage.removeItem('token')
-
-        // Redirect to login if user is not already on login page
-        if (
-          typeof window !== 'undefined' &&
-          !window.location.pathname.startsWith('/login')
-        ) {
-          window.location.href = '/login'
-        }
-
-        return Promise.reject(refreshErr)
-      } finally {
-        isRefreshing = false
-      }
-    }
-
-    // For any other 401 (e.g. invalid password, no token provided)
-    if (
-      err.response.status === 401 &&
-      !originalRequest.url?.includes('/api/auth/login') &&
-      !originalRequest.url?.includes('/api/auth/register')
-    ) {
-      // If access token was revoked or malformed, clear and redirect
-      if (err.response.data?.message?.includes('Token invalid')) {
-        localStorage.removeItem('token')
-        if (
-          typeof window !== 'undefined' &&
-          !window.location.pathname.startsWith('/login')
-        ) {
-          window.location.href = '/login'
-        }
-      }
-    }
-
-    return Promise.reject(err)
+    if (generation !== started || signedOut) throw new Error('Session ended before replay')
+    return api(config)
   }
-)
+  if (error.response.status === 401 &&
+      (expired || error.response.data?.message?.includes('Token invalid')) &&
+      !path.includes('/api/auth/login') && !path.includes('/api/auth/register')) {
+    clearSession()
+    redirectToLogin()
+  }
+  throw error
+})
 
 export default api

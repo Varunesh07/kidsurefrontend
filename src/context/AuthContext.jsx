@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import api from '../api/axios';
+import api, { refreshSession, startSession, clearSession, logoutSession, sessionGeneration } from '../api/axios';
 
 const AuthContext = createContext();
 
@@ -10,32 +10,15 @@ export const AuthProvider = ({ children }) => {
   const [loading, setLoading] = useState(true);
 
   const fetchMe = useCallback(async () => {
-    let token = localStorage.getItem('token');
-
-    // If no access token in localStorage, attempt silent refresh using the HttpOnly cookie
-    if (!token) {
-      try {
-        const refreshRes = await api.post('/api/auth/refresh');
-        const newToken = refreshRes.data?.accessToken || refreshRes.data?.token;
-        if (newToken) {
-          localStorage.setItem('token', newToken);
-          token = newToken;
-        }
-      } catch (err) {
-        // No active refresh session — user is a guest / not logged in
-        setUser(null);
-        setLoading(false);
-        return;
-      }
-    }
-
+    const started = sessionGeneration();
     try {
+      if (!localStorage.getItem('token')) await refreshSession();
+      if (sessionGeneration() !== started) return;
       const res = await api.get('/api/auth/me');
-      setUser(res.data);
+      if (sessionGeneration() === started) setUser(res.data);
     } catch (err) {
-      console.warn('Auth verification failed:', err.response?.data?.message || err.message);
-      if (err.response?.status === 401 || err.code === 'ERR_NETWORK') {
-        localStorage.removeItem('token');
+      if (sessionGeneration() === started) {
+        if (err.response?.status === 401 || err.code === 'ERR_NETWORK') clearSession();
         setUser(null);
       }
     } finally {
@@ -48,20 +31,19 @@ export const AuthProvider = ({ children }) => {
   }, [fetchMe]);
 
   const login = (userData, token) => {
-    localStorage.setItem('token', token);
+    startSession(token);
     setUser(userData);
   };
 
   const logout = async () => {
     try {
-      // Invalidate refresh token in database & clear HttpOnly cookie
-      await api.post('/api/auth/logout');
+      await logoutSession();
     } catch (err) {
-      console.warn('Error during logout request:', err);
+      console.warn('Unable to confirm server-side logout:', err.message);
+      window.alert('Signed out locally. Server session revocation could not be confirmed.');
     } finally {
-      localStorage.removeItem('token');
       setUser(null);
-      window.location.href = '/';
+      window.location.href = '/login';
     }
   };
 
