@@ -3,6 +3,8 @@ import { ChevronRight, Search, X } from 'lucide-react';
 import api from '../api/axios';
 import MapView from './MapView';
 import { ChangeList, History } from './ListingReview';
+import { calculateDistance } from '../utils/distance';
+import { validPhone } from '../utils/phone';
 
 const input = 'min-w-0 w-full rounded-xl border border-l3 bg-white px-3 py-2 text-sm text-ink';
 const button = 'rounded-xl border border-l3 px-4 py-2 text-sm font-semibold disabled:opacity-50';
@@ -48,6 +50,7 @@ function Filters({ apply }) {
 function Details({ id, close, changed }) {
   const dialog = useRef(null);
   const [h, setHospital] = useState(null);
+  const [matches, setMatches] = useState([]);
   const [action, setAction] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -61,6 +64,8 @@ function Details({ id, close, changed }) {
       .catch(() => {
         if (!controller.signal.aborted) setError('Unable to load this hospital. Close and refresh the results.');
       });
+    api.get('/api/admin/quality/compare/' + id, { signal: controller.signal })
+      .then(({ data }) => setMatches(data)).catch(() => {});
     return () => { controller.abort(); modal.close(); };
   }, [id]);
 
@@ -71,7 +76,7 @@ function Details({ id, close, changed }) {
     setError('');
     try {
       const res = await api.request({
-        url: '/api/admin/' + action + '/' + id,
+        url: action === 'correct' ? '/api/hospitals/' + id + '/edit' : '/api/admin/' + action + '/' + id,
         method: action === 'delete' ? 'delete' : 'put', data,
       });
       changed(res.data.message);
@@ -96,7 +101,7 @@ function Details({ id, close, changed }) {
           <p className="font-semibold capitalize">{h.status} · {h.isActive === false ? 'Disabled' : 'Enabled'}</p>
           {h.disabledReason && <p className="rounded-lg p-3 bg-red-bg text-red-dark">{h.disabledReason}</p>}
           {h.coverImage && <img alt="Hospital exterior" className="max-h-44 rounded-lg" src={h.coverImage} />}
-          <p>{h.address} · {h.district || 'District unavailable'}<br/>{h.phone}</p>
+          <p>{h.address} · {h.district || 'District unavailable'}<br/>{validPhone(h.phone) ? h.phone : 'Contact unavailable'}</p>
           <p>{h.categories?.join(', ')} · {h.isEmergency ? 'Emergency care' : 'No emergency care'} · {h.ratingCount || 0} ratings</p>
           {h.is24x7 ? <p>Open 24/7</p> : <ul>{h.operatingHours?.map(hour =>
             <li key={hour.day}>{hour.day} · {hour.isOpen ? hour.openTime + ' – ' + hour.closeTime : 'Closed'}</li>
@@ -109,7 +114,22 @@ function Details({ id, close, changed }) {
           {h.review && <p className="capitalize">Update · {h.review.state}</p>}
           <ChangeList hospital={h} />
           <History hospital={h} />
+          {matches.length > 1 && <section className="space-y-2">
+            <h3 className="font-bold">Matching name and address ({matches.length}, up to 100 shown)</h3>
+            {Number.isFinite(lat) && Number.isFinite(lng) && <MapView hospitals={matches.filter(m => m.location?.coordinates?.every(Number.isFinite))} centerLat={lat} centerLng={lng} zoom={12} height="240px" />}
+            {matches.map(m => {
+              const [otherLng, otherLat] = m.location?.coordinates || [];
+              const distance = [lat, lng, otherLat, otherLng].every(Number.isFinite) ? calculateDistance(lat, lng, otherLat, otherLng) : null;
+              return <div key={m._id} className="border border-l3 rounded-lg p-3">
+                <strong>{m._id === id ? 'Selected listing' : m.name}</strong>
+                <p>{m.status} · {m.isActive === false ? 'Disabled' : 'Enabled'}</p>
+                <p>{otherLat}, {otherLng} {distance != null && `· ${distance.toFixed(2)} km from selected`}</p>
+                <small>{m._id}</small>
+              </div>;
+            })}
+          </section>}
           <div className="flex flex-wrap justify-between gap-2 border-t border-l3 pt-4">
+            <button disabled={h.review?.state === 'pending'} className={button} onClick={() => setAction('correct')}>Correct contact / district</button>
             <button className={button + ' bg-ink text-white'} onClick={() => setAction(h.isActive === false ? 'enable' : 'disable')}>
               {h.isActive === false ? 'Enable listing' : 'Disable listing'}
             </button>
@@ -122,10 +142,15 @@ function Details({ id, close, changed }) {
             <p>Latitude {lat} · Longitude {lng}</p>
             <small>Listing ID {h._id}</small>
           </div>
-          <p>{action === 'delete' ? 'This permanently removes the listing, ratings, bookmarks and management links. This cannot be undone.'
+          <p>{action === 'correct' ? 'Submit corrected details for review. Published information stays in place until approval.'
+            : action === 'delete' ? 'This permanently removes the listing, ratings, bookmarks and management links. This cannot be undone.'
             : action === 'disable' ? 'Parents will no longer see this listing. Ratings, bookmarks and ownership will be preserved.'
               : 'Only approved listings become visible to parents when enabled.'}</p>
-          {action !== 'enable' && <label className="block">Reason {action === 'disable' && '(visible to the hospital administrator)'}
+          {action === 'correct' && <>
+            <label className="block">Contact number (optional)<input name="phone" className={input} defaultValue={validPhone(h.phone) ? h.phone : ''} /></label>
+            <label className="block">District<input name="district" className={input} defaultValue={h.district || ''} required /></label>
+          </>}
+          {action !== 'enable' && action !== 'correct' && <label className="block">Reason {action === 'disable' && '(visible to the hospital administrator)'}
             <textarea name="reason" className={input} required maxLength={1000} rows={3} />
           </label>}
           {action === 'delete' && <label className="block">Type the exact name to confirm deletion — {h.name}
@@ -144,8 +169,8 @@ function Details({ id, close, changed }) {
   );
 }
 
-export default function HospitalDirectory({ activity }) {
-  const [params, setParams] = useState({ page: 1 });
+export default function HospitalDirectory({ activity, quality, onChange }) {
+  const [params, setParams] = useState({ page: 1, quality });
   const [result, setResult] = useState(null);
   const [selected, setSelected] = useState(null);
   const [notice, setNotice] = useState('');
@@ -174,7 +199,7 @@ export default function HospitalDirectory({ activity }) {
         <h2 className="text-lg font-bold">{activity ? 'Visibility and deletion log' : 'Hospital directory'}</h2>
         <button className={button + ' bg-white'} onClick={() => load(params)}>Refresh</button>
       </div>
-      {!activity && <Filters apply={filters => load({ ...filters, page: 1 })} />}
+      {!activity && <Filters apply={filters => load({ ...filters, quality, page: 1 })} />}
       {params.duplicates && <p className="text-sm">Matching names and addresses can refer to different locations. Compare the coordinates before taking action.</p>}
       {notice && <p role="status" className="text-teal-dark font-semibold">{notice}</p>}
       {error ? <p role="alert">Unable to load results. Refresh to try again.</p> : !result ? <p>Loading…</p> : <>
@@ -206,7 +231,7 @@ export default function HospitalDirectory({ activity }) {
           <button className={button} disabled={result.page * result.limit >= result.count} onClick={() => load({ ...params, page: result.page + 1 })}>Next</button>
         </div>}
       </>}
-      {selected && <Details id={selected} close={() => setSelected(null)} changed={message => { setSelected(null); load(params, message); }} />}
+      {selected && <Details id={selected} close={() => setSelected(null)} changed={message => { setSelected(null); load(params, message); onChange?.(); }} />}
     </section>
   );
 }

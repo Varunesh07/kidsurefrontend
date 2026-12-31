@@ -1,3 +1,4 @@
+import { validPhone } from '../utils/phone';
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft, MapPin, Phone, Clock, AlertCircle, Bookmark, Share2, Star } from 'lucide-react';
@@ -48,7 +49,7 @@ export default function HospitalDetail() {
       try {
         const res = await api.get(`/api/ratings/${id}/mine`);
         if (res.data.hasRated) setMyRating(res.data.stars);
-      } catch (err) {
+      } catch {
         // silently ignore — user just hasn't rated yet
       }
     };
@@ -138,7 +139,11 @@ export default function HospitalDetail() {
   }
 
   // Operating status
-  const statusInfo = getHospitalStatus(hospital.operatingHours, hospital.is24x7);
+  const status = getHospitalStatus(hospital);
+  const statusInfo = {
+    text: status === 'unknown' ? 'Hours unavailable' : status === 'open' ? 'Open now' : 'Closed',
+    className: status === 'unknown' ? 'bg-l1 text-mid border-l3' : status === 'open' ? 'bg-green-bg text-green-dark border-green-bdr' : 'bg-red-bg text-red-dark border-red-bdr',
+  };
 
   return (
     <div className="flex flex-col h-full bg-l1 min-h-screen pb-[80px]">
@@ -243,12 +248,12 @@ export default function HospitalDetail() {
                  </div>
                  <div>
                    <p className="text-[12px] text-mid font-medium">Contact Number</p>
-                   <p className={`text-[15px] ${hospital.phone === '0000000000' ? 'text-mid italic' : 'font-bold'}`}>
-                     {hospital.phone === '0000000000' ? 'Number not present' : hospital.phone}
+                   <p className={`text-[15px] ${!validPhone(hospital.phone) ? 'text-mid italic' : 'font-bold'}`}>
+                     {validPhone(hospital.phone) ? hospital.phone : 'Contact unavailable'}
                    </p>
                  </div>
                </div>
-               {hospital.phone !== '0000000000' && (
+               {validPhone(hospital.phone) && (
                  <a href={`tel:${hospital.phone}`} className="px-4 py-2 bg-ink text-white text-[13px] font-semibold rounded-xl hover:bg-ink2 transition-colors">
                    Call Now
                  </a>

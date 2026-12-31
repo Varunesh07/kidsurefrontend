@@ -1,6 +1,7 @@
 export const getHospitalStatus = (hospital) => {
   if (!hospital) return 'closed';
   if (hospital.is24x7) return 'open';
+  if (!hospital.operatingHours?.length) return 'unknown';
   
   if (!hospital.operatingHours || !Array.isArray(hospital.operatingHours)) {
     return 'closed';
@@ -25,7 +26,7 @@ export const getHospitalStatus = (hospital) => {
     const closeMins = closeH * 60 + closeM;
     
     return currentMinutes >= openMins && currentMinutes <= closeMins ? 'open' : 'closed';
-  } catch (e) {
+  } catch {
     return 'open';
   }
 };

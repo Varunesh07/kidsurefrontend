@@ -1,6 +1,8 @@
 import { ChangeList, History } from '../components/ListingReview';
 import HospitalDirectory from '../components/HospitalDirectory';
 import AdminNotifications from '../components/AdminNotifications';
+import DataQuality from '../components/DataQuality';
+import { validPhone } from '../utils/phone';
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
@@ -32,7 +34,7 @@ export default function AdminPage() {
       <div className="flex-1 p-5 pb-28 md:p-7">
         {user.role === 'superadmin' ? <>
           <nav aria-label="Administration" className="flex flex-wrap gap-2 max-w-4xl mx-auto mb-6">
-            {['Reviews', 'Hospitals', 'Activity', 'Add listing'].map(label => (
+            {['Reviews', 'Hospitals', 'Activity', 'Add listing', 'Data Quality'].map(label => (
               <button key={label} aria-pressed={tab === label} onClick={() => setTab(label)}
                 className={'rounded-full px-4 py-2 text-sm font-semibold ' + (tab === label ? 'bg-ink text-white' : 'bg-white text-mid border border-l3')}>
                 {label}
@@ -41,6 +43,7 @@ export default function AdminPage() {
           </nav>
           {tab === 'Reviews' && <SuperAdminView />}
           {tab === 'Add listing' && <HospitalAdminView onCreated={() => setTab('Reviews')} />}
+          {tab === 'Data Quality' && <DataQuality />}
           {(tab === 'Hospitals' || tab === 'Activity') && <HospitalDirectory key={tab} activity={tab === 'Activity'} />}
         </> : <HospitalAdminView key={user.managedHospital || 'new'} />}
       </div>
@@ -370,7 +373,7 @@ function HospitalAdminView({ onCreated }) {
           const h = { ...res.data, ...res.data.review?.changes };
 
           setFormData({
-            name: h.name, address: h.address, district: h.district || '', phone: h.phone,
+            name: h.name, address: h.address, district: h.district || '', phone: validPhone(h.phone) ? h.phone : '',
             is24x7: h.is24x7, isEmergency: h.isEmergency
           });
           setCategories(h.categories || []);
@@ -401,6 +404,12 @@ function HospitalAdminView({ onCreated }) {
     
     setUploading(true);
     try {
+      const { data: matches } = await api.post('/api/hospitals/check-duplicates', {
+        name: formData.name, address: formData.address,
+        coordinates: [location.lng, location.lat], excludeId: managedId,
+      });
+      if ((matches.sameAddress || matches.nearby) &&
+          !window.confirm('Potential duplicate: a matching hospital name and address or a nearby hospital with the same name exists. Continue with this submission?')) return;
       let finalImageUrl = "";
       
       if (imageFile) {
@@ -416,7 +425,7 @@ function HospitalAdminView({ onCreated }) {
       const payload = {
         ...formData,
         revision: listing?.revision,
-        phone: formData.phone?.trim() || '0000000000',
+        phone: formData.phone?.trim() || null,
         categories: categories,
         coverImage: finalImageUrl || listing?.review?.changes?.coverImage,
         operatingHours: !editing || hoursEdited ? operatingHours : listing?.review?.changes?.operatingHours,
@@ -510,14 +519,14 @@ function HospitalAdminView({ onCreated }) {
           </div>
           
           <div>
-            <label className="text-[13px] font-bold text-ink block mb-1">Contact Phone</label>
+            <label className="text-[13px] font-bold text-ink block mb-1">Contact Phone (optional)</label>
             <input type="text" className="w-full border border-l3 rounded-xl p-3 text-[14px]" placeholder="+91 ..." 
               value={formData.phone} onChange={e => setFormData({...formData, phone: e.target.value})} />
           </div>
 
           <label className="block text-[13px] font-bold text-ink">City or district
             <input className="block w-full rounded-xl border border-l3 p-3 mt-1 font-normal" placeholder="e.g. Coimbatore"
-              value={formData.district} onChange={e => setFormData({ ...formData, district: e.target.value })} />
+              required value={formData.district} onChange={e => setFormData({ ...formData, district: e.target.value })} />
           </label>
           <div>
             <label className="text-[13px] font-bold text-ink block mb-1">Full Address <span className="text-red-dark">*</span></label>

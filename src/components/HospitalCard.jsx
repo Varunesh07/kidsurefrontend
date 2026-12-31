@@ -23,6 +23,7 @@ const CoverImage = ({ src, alt }) => {
 };
 
 const StatusBadge = ({ hospital }) => {
+  if (getHospitalStatus(hospital) === 'unknown') return <span className="text-xs text-mid">Hours unavailable</span>;
   const open = getHospitalStatus(hospital) === 'open';
   return (
     <span className={`inline-flex items-center gap-[5px] text-[11px] font-semibold px-[10px] py-1 rounded-full

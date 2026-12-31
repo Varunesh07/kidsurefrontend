@@ -555,9 +555,8 @@ export default function HospitalDiscoveryPage() {
                       </div>
 
                       <p className="text-xs text-slate-500 line-clamp-1 mb-2">
-                        {hospital.address || `${hospital.district}, Tamil Nadu`}
+                        {hospital.address || hospital.district}
                       </p>
-
                       {/* Badges: Open/Close, 24/7, Rating */}
                       <div className="flex items-center gap-2 flex-wrap mb-2.5">
                         <span className={`inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full ${
@@ -566,7 +565,7 @@ export default function HospitalDiscoveryPage() {
                             : 'bg-rose-50 text-rose-700 border border-rose-200'
                         }`}>
                           <span className={`w-1.5 h-1.5 rounded-full ${isOpen ? 'bg-emerald-500' : 'bg-rose-500'}`} />
-                          {isOpen ? 'Open Now' : 'Closed'}
+                          {getHospitalStatus(hospital) === 'unknown' ? 'Hours unavailable' : isOpen ? 'Open Now' : 'Closed'}
                         </span>
 
                         {hospital.is24x7 && (
@@ -752,7 +751,7 @@ export default function HospitalDiscoveryPage() {
                     ? 'bg-emerald-50 text-emerald-700'
                     : 'bg-rose-50 text-rose-700'
                 }`}>
-                  {getHospitalStatus(selectedHospital) === 'open' ? 'Open Now' : 'Closed'}
+                  {getHospitalStatus(selectedHospital) === 'unknown' ? 'Hours unavailable' : getHospitalStatus(selectedHospital) === 'open' ? 'Open Now' : 'Closed'}
                 </span>
                 {selectedHospital.distanceKm && (
                   <span className="font-bold text-[#1FB29C]">
